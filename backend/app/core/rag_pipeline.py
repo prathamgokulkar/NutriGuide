@@ -2,14 +2,9 @@
 import chromadb
 from sentence_transformers import SentenceTransformer
 from sqlalchemy.orm import Session
+from langsmith import traceable
 from ..db.models import Recipe
-from langchain_groq import ChatGroq
-import os
-from dotenv import load_dotenv
-
-load_dotenv()
-
-groq_api_key = os.getenv("GROQ_API_KEY")
+from ..services.azure_llm_client import get_llm_client
 
 class RAGPipeline:
     def __init__(self, model_name: str = "all-MiniLM-L6-v2", device: str = "cpu", chroma_collection_name: str = "recipes", chroma_path: str = "chroma_db"):
@@ -20,11 +15,12 @@ class RAGPipeline:
         self.chroma_client = chromadb.PersistentClient(path=chroma_path)
         self.collection = self.chroma_client.get_collection(name=chroma_collection_name)
 
-        self.llm = ChatGroq(model="openai/gpt-oss-20b", api_key=groq_api_key)
+        self.llm = get_llm_client()
         print("RAG Pipeline initialized.")
 
 
     # Perform embedding -> query -> retrieve
+    @traceable(name="retrieval", run_type="retriever")
     def search_recipes(self, query: str, db: Session, top_k: int = 5):
         direct_hit = db.query(Recipe).filter(Recipe.name.ilike(f'%{query}%')).first()
         if direct_hit:
@@ -79,7 +75,6 @@ class RAGPipeline:
 
         **ASSISTANT'S RESPONSE:
         """
-        response = self.llm.invoke(prompt)
-        return response.content
+        return self.llm.generate(prompt)
 
 rag_system = RAGPipeline()

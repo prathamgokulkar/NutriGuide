@@ -21,7 +21,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Install Python dependencies into a local prefix so we can copy them cleanly
 COPY requirements.txt .
-RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python -c "from pathlib import Path; excluded={'torch','torchvision'}; lines=Path('requirements.txt').read_text().splitlines(); Path('requirements-runtime.txt').write_text('\n'.join(line for line in lines if line.strip() not in excluded) + '\n')" \
+    && pip install --timeout 1000 --retries 10 --prefix=/install --index-url https://download.pytorch.org/whl/cpu --no-deps torch
+ENV PYTHONPATH=/install/lib/python3.11/site-packages
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --timeout 1000 --retries 10 --prefix=/install -r requirements-runtime.txt
 
 # Pre-download the embedding model used by rag_pipeline.py
 # The model lands in /root/.cache/huggingface — we'll copy that cache to Stage 2
