@@ -2,8 +2,8 @@ import os
 
 from dotenv import load_dotenv
 from langchain_groq import ChatGroq
-from langsmith.wrappers import wrap_openai
 from openai import AzureOpenAI
+from .langsmith_tracing import traceable_if_enabled, wrap_openai_if_enabled
 
 load_dotenv()
 
@@ -19,15 +19,38 @@ def _required_env(name: str) -> str:
     return value
 
 
+def _trace_llm_inputs(inputs: dict) -> dict:
+    client = inputs.get("self")
+    prompt = inputs.get("prompt", "")
+    return {
+        "provider": getattr(client, "provider", None),
+        "model": getattr(client, "model", None),
+        "prompt_preview": prompt[:500],
+    }
+
+
+def _trace_llm_outputs(output: str) -> dict:
+    return {"response_preview": output[:500]}
+
+
 class AzureLLMClient:
     def __init__(self):
         self.deployment = _required_env("AZURE_OPENAI_DEPLOYMENT")
-        self.client = wrap_openai(AzureOpenAI(
+        self.provider = "azure"
+        self.model = self.deployment
+        client = AzureOpenAI(
             azure_endpoint=_required_env("AZURE_OPENAI_ENDPOINT"),
             api_key=_required_env("AZURE_OPENAI_API_KEY"),
             api_version=_required_env("AZURE_OPENAI_API_VERSION"),
-        ))
+        )
+        self.client = wrap_openai_if_enabled(client)
 
+    @traceable_if_enabled(
+        name="llm_generate",
+        run_type="llm",
+        process_inputs=_trace_llm_inputs,
+        process_outputs=_trace_llm_outputs,
+    )
     def generate(self, prompt: str) -> str:
         try:
             response = self.client.chat.completions.create(
@@ -47,11 +70,19 @@ class AzureLLMClient:
 
 class OpenAILLMClient:
     def __init__(self):
+        self.provider = "openai"
+        self.model = "openai/gpt-oss-20b"
         self.client = ChatGroq(
-            model="openai/gpt-oss-20b",
+            model=self.model,
             api_key=_required_env("GROQ_API_KEY"),
         )
 
+    @traceable_if_enabled(
+        name="llm_generate",
+        run_type="llm",
+        process_inputs=_trace_llm_inputs,
+        process_outputs=_trace_llm_outputs,
+    )
     def generate(self, prompt: str) -> str:
         response = self.client.invoke(prompt)
         return response.content

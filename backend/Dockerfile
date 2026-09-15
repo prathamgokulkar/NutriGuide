@@ -44,6 +44,9 @@ FROM python:3.11-slim AS runner
 
 WORKDIR /app
 
+# Torch/Transformers need a writable temp directory at runtime.
+RUN mkdir -p /tmp /var/tmp && chmod 1777 /tmp /var/tmp
+
 # Runtime-only system libs (no compilers)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libgomp1 \

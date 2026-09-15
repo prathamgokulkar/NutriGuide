@@ -9,7 +9,7 @@ class Recipe(Base):
     __tablename__ = "recipes"
 
     id = Column(Integer, primary_key=True, index=True)
-    name = Column(Integer, index=True)
+    name = Column(String, index=True)
     minutes = Column(Integer)
     tags = Column(Text, nullable=True)
     n_steps = Column(Integer)

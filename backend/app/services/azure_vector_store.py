@@ -2,7 +2,7 @@ import json
 import os
 
 from dotenv import load_dotenv
-from langsmith import traceable
+from .langsmith_tracing import traceable_if_enabled
 
 load_dotenv()
 
@@ -16,6 +16,31 @@ def _required_env(name: str) -> str:
     if not value:
         raise VectorStoreConfigError(f"Missing required environment variable: {name}")
     return value
+
+
+def _trace_upsert_inputs(inputs: dict) -> dict:
+    docs = inputs.get("docs") or []
+    embeddings = inputs.get("embeddings") or []
+    return {
+        "document_count": len(docs),
+        "embedding_count": len(embeddings),
+    }
+
+
+def _trace_query_inputs(inputs: dict) -> dict:
+    embedding = inputs.get("embedding") or []
+    return {
+        "top_k": inputs.get("top_k"),
+        "embedding_dimensions": len(embedding),
+    }
+
+
+def _trace_query_outputs(output: dict) -> dict:
+    ids = output.get("ids", [[]])[0]
+    return {
+        "retrieved_count": len(ids),
+        "ids": ids,
+    }
 
 
 class AzureVectorStore:
@@ -34,7 +59,11 @@ class AzureVectorStore:
             credential=AzureKeyCredential(_required_env("AZURE_SEARCH_API_KEY")),
         )
 
-    @traceable(name="azure_search_upsert", run_type="retriever")
+    @traceable_if_enabled(
+        name="azure_search_upsert",
+        run_type="retriever",
+        process_inputs=_trace_upsert_inputs,
+    )
     def upsert_documents(self, docs, embeddings):
         if len(docs) != len(embeddings):
             raise ValueError("docs and embeddings must have the same length")
@@ -45,7 +74,12 @@ class AzureVectorStore:
         ]
         return self.client.merge_or_upload_documents(documents=documents)
 
-    @traceable(name="azure_search_retrieval", run_type="retriever")
+    @traceable_if_enabled(
+        name="azure_search_retrieval",
+        run_type="retriever",
+        process_inputs=_trace_query_inputs,
+        process_outputs=_trace_query_outputs,
+    )
     def query_vector_store(self, embedding, top_k):
         try:
             from azure.search.documents.models import VectorizedQuery
