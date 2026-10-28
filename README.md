@@ -359,3 +359,7 @@ No paid matrix has been run. `backend/memory_eval/data/` does not yet contain ge
 ### Limitations
 
 The chat set is five synthetic conversations, not logs from the app. Each cell is a single run. The LLM judge can share the reader's biases, which is why the judge model should differ from the reader and why safety does not depend on the judge alone. Agentic search only works when the reader model supports tool calls. Sentence-transformer retrieval is deterministic given the same model, but provider-side sampling can still move answers if a model ignores temperature 0.
+
+### Optional app wiring
+
+`MEMORY_STRATEGY` is unset in the default environment. `POST /recipes/chat` then still loads the last 10 messages and leaves recipe search unchanged. Set it to `full_context`, `bm25`, `vector`, `facts_memory`, or `agentic_search` to replace only the history block with that strategy's dated context for the current session. An unknown name returns HTTP 400. `facts_memory` calls `WRITER_MODEL` while it builds, and `agentic_search` calls `READER_MODEL`. The other strategies do not call a model to build the history block.

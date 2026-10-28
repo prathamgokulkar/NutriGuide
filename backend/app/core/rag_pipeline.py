@@ -463,15 +463,18 @@ class RAGPipeline:
         process_inputs=_trace_generation_inputs,
         process_outputs=_trace_generation_outputs,
     )
-    def generate_response(self, query: str, context_recipes: list, user_goal: str, chat_history: list) -> str:
+    def generate_response(self, query: str, context_recipes: list, user_goal: str, chat_history: list, history_override: str | None = None) -> str:
         context_str = ""
         for recipe in context_recipes:
             context_str += f"--- Recipe: {recipe.name} ---\n"
             context_str += f"Minutes: {recipe.minutes}\n"
             context_str += f"Calories: {recipe.calories}\n"
             context_str += f"Description: {recipe.description}\n\n"
-        
-        history_str = "\n".join([f"{msg.sender}: {msg.message}" for msg in chat_history])
+
+        if history_override is None:
+            history_str = "\n".join([f"{msg.sender}: {msg.message}" for msg in chat_history])
+        else:
+            history_str = history_override
 
 
         prompt = f"""
