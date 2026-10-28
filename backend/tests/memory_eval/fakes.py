@@ -10,8 +10,15 @@ class ScriptedLLM:
         self._queue = list(completions)
         self.calls: list[dict] = []
 
-    def complete(self, *, model: str, messages: list[dict], tools: list[dict] | None = None) -> Completion:
-        self.calls.append({"model": model, "messages": messages, "tools": tools})
+    def complete(
+        self,
+        *,
+        model: str,
+        messages: list[dict],
+        tools: list[dict] | None = None,
+        seed: int | None = None,
+    ) -> Completion:
+        self.calls.append({"model": model, "messages": messages, "tools": tools, "seed": seed})
         if not self._queue:
             raise AssertionError("ScriptedLLM ran out of completions")
         return self._queue.pop(0)

@@ -66,14 +66,27 @@ class Completion:
     cache_hit: bool = False
 
 
-def cache_key(model: str, messages: list[dict], tools: list[dict] | None) -> str:
-    """Hash the model, messages, and tool schema.
+def cache_key(
+    model: str,
+    messages: list[dict],
+    tools: list[dict] | None,
+    *,
+    temperature: float = 0.0,
+    seed: int = 0,
+) -> str:
+    """Hash the model, messages, tools, temperature, and seed.
 
-    Tools are part of the key so an agent step cannot reuse a plain answer
-    that was cached for the same message list.
+    Tools and seed are part of the key so an agent step cannot reuse a plain
+    answer, and a dataset retry with a seed offset cannot reuse a failed draft.
     """
     payload = json.dumps(
-        {"model": model, "messages": messages, "tools": tools},
+        {
+            "model": model,
+            "messages": messages,
+            "tools": tools,
+            "temperature": temperature,
+            "seed": seed,
+        },
         sort_keys=True,
         ensure_ascii=False,
         default=str,
@@ -116,10 +129,22 @@ class EvalClient:
         model: str,
         messages: list[dict],
         tools: list[dict] | None = None,
+        seed: int | None = None,
     ) -> Completion:
-        """Return a completion. Replay the disk cache before spending."""
+        """Return a completion. Replay the disk cache before spending.
+
+        ``seed`` overrides the client seed for one call. Dataset retries pass
+        ``base_seed + attempt`` so a failed draft is not reused.
+        """
         self.pricer.assert_priced(model)
-        key = cache_key(model, messages, tools)
+        used_seed = self.seed if seed is None else seed
+        key = cache_key(
+            model,
+            messages,
+            tools,
+            temperature=self.temperature,
+            seed=used_seed,
+        )
         cached = self._load(key)
         if cached is not None:
             cached.cache_hit = True
@@ -132,7 +157,7 @@ class EvalClient:
             messages=messages,
             tools=tools,
             temperature=self.temperature,
-            seed=self.seed,
+            seed=used_seed,
         )
         completion.latency_ms = (time.perf_counter() - started) * 1000.0
         completion.cache_hit = False
