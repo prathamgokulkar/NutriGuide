@@ -289,3 +289,73 @@ npm run dev
 -Implement Smart Shopping List generation.
 
 -Enhance filtering options on the Recipes page (e.g., by tags, cuisine).
+
+---
+
+## Memory Benchmark
+
+This benchmark measures conversation memory: what the assistant still knows about one user after a long NutriGuide chat. It does not change recipe retrieval. The nutrition Chroma collection (`recipes` in `chroma_db`) is not opened by the benchmark package.
+
+The comparison follows three claims from MemoryTax, treated here as hypotheses rather than findings:
+
+1. Extracting facts at write time (`facts_memory`) may cost more to build than it saves, and may help a weak reader more than a strong one.
+2. A stronger reader may not recover a fact that a weaker writer never stored.
+3. With a strong reader, searching the raw transcript (`bm25`, `vector`, `agentic_search`) may match full-context accuracy at lower cost.
+
+### Setup
+
+From `backend/`, with the backend environment installed:
+
+```bash
+pip install -r requirements.txt
+```
+
+Copy `backend/.env.example` to `backend/.env`. Set `EVAL_LLM_PROVIDER` to `groq`, `azure`, or `openai`, and set the matching API key that the app already uses (`GROQ_API_KEY`, `AZURE_OPENAI_*`, or `OPENAI_API_KEY`). Set `WEAK_MODEL`, `STRONG_MODEL`, `JUDGE_MODEL`, `DATASET_MODEL`, `WRITER_MODEL`, and `READER_MODEL` to model ids your provider accepts. `JUDGE_MODEL` should differ from the reader when you have a third model.
+
+Add each model to `backend/memory_eval/pricing.yaml` using that provider's published USD per 1M input, cached input, and output tokens. The runner refuses a model that is missing from the file. Prices are not stored in Python.
+
+Optional: `MAX_BUDGET_USD` aborts the run after new, uncached spend passes the cap. Repeated calls are cached under `backend/memory_eval/.cache/`.
+
+### How to run
+
+```bash
+cd backend
+python -m pytest tests/memory_eval
+python -m memory_eval.generate_dataset --dry-run
+python -m memory_eval.experiments --dry-run --weak-model WEAK --strong-model STRONG
+```
+
+`--dry-run` does not call a model. Generation writes readable JSON under `backend/memory_eval/data/` for hand review:
+
+```bash
+python -m memory_eval.generate_dataset
+```
+
+After the questions and gold answers have been checked, run the matrix:
+
+```bash
+python -m memory_eval.experiments
+```
+
+`--limit N` scores at most N questions in each cell. One cell can also be run with `python -m memory_eval.run_eval --strategy bm25 --reader MODEL --judge MODEL`.
+
+### Experiment design
+
+Five synthetic chats are scaffolded at 150-300 turns across dated sessions. Gold questions are written in code, about 24 per chat, in six categories: `single_hop`, `multi_hop`, `temporal`, `update`, `safety_critical`, and `unanswerable`. The dialogue model is only asked to realize the planted facts. An allergy or condition is required in one early session and forbidden afterward.
+
+The matrix has 12 cells. `full_context`, `bm25`, `vector`, and `agentic_search` are each read by the weak model and the strong model. `facts_memory` is written by each of those models and read by each of them. Every strategy hides turns dated after the question's `as_of_date`. Safety questions also have a term check: the judge alone cannot mark them correct. Unanswerable questions are correct only when the answer says `not mentioned` and the judge agrees.
+
+Reported cost is the logical token cost from `pricing.yaml` (build plus answers). Judge tokens are recorded separately and are not part of the strategy total. The break-even column is the number of questions until `facts_memory` costs less than `full_context` for the same reader, or `never` when facts are not cheaper per question.
+
+### Results
+
+No paid matrix has been run. `backend/memory_eval/data/` does not yet contain generated chats, and `pricing.yaml` has no model rates. There is no accuracy, cost, or latency to report.
+
+| strategy | writer | reader | accuracy | build cost USD | per-question cost USD | total cost USD | latency p50 ms | latency p95 ms | break-even questions |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+
+`results/frontier.png` and `results/category_heatmap.png` are written by a real `python -m memory_eval.experiments` run. They are not in the repo.
+
+### Limitations
+
+The chat set is five synthetic conversations, not logs from the app. Each cell is a single run. The LLM judge can share the reader's biases, which is why the judge model should differ from the reader and why safety does not depend on the judge alone. Agentic search only works when the reader model supports tool calls. Sentence-transformer retrieval is deterministic given the same model, but provider-side sampling can still move answers if a model ignores temperature 0.
