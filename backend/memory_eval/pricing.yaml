@@ -1,0 +1,5 @@
+# USD per 1,000,000 tokens. This is the only price table the benchmark reads.
+# Add one block per model before a paid run, using that provider's pricing page.
+# The harness rejects a model that is missing from this file.
+# Do not invent rates. Leave models empty until the prices are copied from the provider.
+models: {}

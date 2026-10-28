@@ -65,3 +65,9 @@ opentelemetry-exporter-otlp-proto-common
 opentelemetry-proto
 coloredlogs
 greenlet
+
+# Conversation memory benchmark
+pytest==8.3.5
+rank-bm25==0.2.2
+PyYAML==6.0.2
+matplotlib==3.10.7
