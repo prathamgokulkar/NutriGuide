@@ -29,7 +29,12 @@ const Navbar = () => {
                 {session ? (
                     // --- Logged-In View ---
                     <>
-                        
+                        <Link
+                            href="/recipes/chat"
+                            className="btn bg-[#f78c11] text-white rounded-full border-none hover:bg-[#e07b00]"
+                        >
+                            Chatbot
+                        </Link>
                         <AvatarDropdown />
 
                         {/* Mobile Hamburger Menu */}

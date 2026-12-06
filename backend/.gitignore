@@ -14,6 +14,10 @@ __pycache__/
 # Environment variables
 .env
 
+# Conversation-memory benchmark artifacts
+memory_eval/.cache/
+memory_eval/chroma_memory/
+
 # VSCode specific
 .vscode/
 

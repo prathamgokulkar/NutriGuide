@@ -13,10 +13,10 @@ NutriGuide is more than just a recipe finder. It's an intelligent assistant desi
 
 This project showcases the integration of:
 
-- **Conversational AI:** Using Large Language Models (LLMs) and RAG for natural language understanding and recipe generation/modification.  
-- **Personalization:** Calculating individual nutritional needs (BMR, TDEE, Macros) and tailoring suggestions accordingly.  
-- **Full-Stack Development:** Utilizing a modern stack with a Next.js frontend and a FastAPI backend.  
-- **Data Management:** Handling user data, recipe databases, and chat history.  
+- **Conversational AI:** Using Large Language Models (LLMs) and RAG for natural language understanding and recipe generation/modification.
+- **Personalization:** Calculating individual nutritional needs (BMR, TDEE, Macros) and tailoring suggestions accordingly.
+- **Full-Stack Development:** Utilizing a modern stack with a Next.js frontend and a FastAPI backend.
+- **Data Management:** Handling user data, recipe databases, and chat history.
 
 ---
 
@@ -29,19 +29,19 @@ Full signup/login system using NextAuth.js (Credentials & Google OAuth).
 Collects user stats (height, weight, age, activity level) and health goals to calculate TDEE and Macro targets using the Nutrition Engine.
 
 ### 3.Conversational AI Assistant (RAG Powered)
-- Users chat in natural language (e.g., "Find a low-carb vegetarian dinner under 500 calories").  
-- **Retrieval:** Uses embedding models (via Hugging Face API) and a vector store (Pinecone concept, local ChromaDB for demo) to find relevant recipes.  
-- **Augmentation:** Fetches full recipe details from the application database (PostgreSQL concept, SQLite for demo).  
-- **Generation:** Uses a powerful LLM (via Groq - Llama 3) to generate personalized, conversational responses that mention the user's goal.  
-- **Contextual Memory:** Remembers chat history to handle follow-up questions and modification requests (e.g., "Can you make that vegan?").  
+- Users chat in natural language (e.g., "Find a low-carb vegetarian dinner under 500 calories").
+- **Retrieval:** Uses local Sentence Transformers embeddings with ChromaDB for the active local vector store. Azure AI Search is staged behind a provider factory for future cutover.
+- **Augmentation:** Fetches full recipe details from the PostgreSQL application database.
+- **Generation:** Uses a provider factory so local/Groq-backed generation and Azure OpenAI generation can be switched via environment variables.
+- **Contextual Memory:** Remembers chat history to handle follow-up questions and modification requests (e.g., "Can you make that vegan?").
 
 ### 4.Interactive Dashboard
-- Visualizes daily nutritional intake (calories, protein, carbs, fats) against personalized goals using Chart.js.  
-- Updates in real-time as users log meals.  
+- Visualizes daily nutritional intake (calories, protein, carbs, fats) against personalized goals using Chart.js.
+- Updates in real-time as users log meals.
 
 ### 5.Recipe Exploration Page
-- Visually browse recipes with filtering (search, max time, max calories) and pagination.  
-- Links to detailed recipe view.  
+- Visually browse recipes with filtering (search, max time, max calories) and pagination.
+- Links to detailed recipe view.
 
 ### 6.Detailed Recipe View
 Displays full ingredients and steps for a selected recipe.
@@ -77,22 +77,26 @@ Include high-quality screenshots or short GIFs showcasing the main UI components
 
 ## Tech Stack
 
-1.**Frontend:** Next.js (App Router), React, Tailwind CSS, daisyUI, Chart.js, Framer Motion, react-markdown  
+1.**Frontend:** Next.js (App Router), React, Tailwind CSS, daisyUI, Chart.js, Framer Motion, react-markdown
 
-2.**Backend:** FastAPI, Python, SQLAlchemy  
+2.**Backend:** FastAPI, Python, SQLAlchemy
 
-3.**AI / RAG:**  
-- LLM: Llama 3 (via Groq API)  
-- Embeddings: all-MiniLM-L6-v2 (via Hugging Face Inference API)  
-- Vector Store Concept: Pinecone / Weaviate (ChromaDB used locally for demo)  
-- Orchestration: LangChain  
-- Authentication: NextAuth.js (Credentials & Google OAuth)  
+3.**AI / RAG:**
+- LLM: Provider-based generation using `LLM_PROVIDER=openai|azure`
+- Local generation path: Groq-backed model currently configured as `openai/gpt-oss-20b`
+- Azure generation path: Azure OpenAI via the `openai` Python SDK's `AzureOpenAI` client
+- Embeddings: `all-MiniLM-L6-v2` through local Sentence Transformers
+- Active local vector store: ChromaDB
+- Staged Azure vector store: Azure AI Search via `VECTOR_PROVIDER=chromadb|azure`
+- Observability: LangSmith tracing for generation and retrieval paths
+- Orchestration: LangChain / LangSmith tracing utilities
+- Authentication: NextAuth.js (Credentials & Google OAuth)
 
-4.**Databases:**  
-- Application Data: PostgreSQL Concept (Neon/Supabase) - SQLite used for local demo  
-- Authentication Data: MongoDB (via NextAuth adapter)  
+4.**Databases:**
+- Application Data: PostgreSQL
+- Authentication Data: MongoDB (via NextAuth adapter)
 
-5.**Deployment Concept:** Vercel (Frontend), Render/Koyeb/Fly.io (Backend) - Currently configured for local demo.
+5.**Deployment / Runtime:** Docker Compose for local development, with Azure services being added one layer at a time.
 
 ---
 
@@ -113,9 +117,24 @@ cp .env.example .env
 cp backend/.env.example backend/.env
 ```
 
-Edit `.env` and `backend/.env` with your actual API keys:
-- `backend/.env`: Add `GROQ_API_KEY`, `PINECONE_API_KEY`, `HF_TOKEN`
+Edit `.env` and `backend/.env` with your local values:
 - `.env`: Add `NEXTAUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`
+- `backend/.env`: Add `DATABASE_URL`, `LLM_PROVIDER`, `VECTOR_PROVIDER`, `GROQ_API_KEY`, and optional LangSmith/Azure values
+
+For the current local setup, keep Azure services disabled:
+
+```env
+LLM_PROVIDER=openai
+VECTOR_PROVIDER=chromadb
+```
+
+LangSmith tracing is optional. Use the current LangSmith env names:
+
+```env
+LANGSMITH_TRACING=true
+LANGSMITH_API_KEY=
+LANGSMITH_PROJECT=nutriguide-azure
+```
 
 ### 2. Start everything
 
@@ -123,7 +142,7 @@ Edit `.env` and `backend/.env` with your actual API keys:
 docker compose up --build
 ```
 
-On the **first run**, the backend will be built with the ML model pre-cached (~5–10 min depending on your machine). Subsequent starts are instant.
+On the **first run**, the backend installs the Python ML stack and pre-caches the Sentence Transformers model. The Dockerfile installs CPU-only PyTorch to avoid downloading CUDA/GPU packages. This can still take time on slow networks, but subsequent starts use Docker cache.
 
 ### 3. Initialize the database (first run only)
 
@@ -154,38 +173,61 @@ docker compose down -v       # Stop + delete all data volumes (clean slate)
 
 ---
 
+## Azure Migration Status
+
+The Azure migration is being layered in without breaking the working local path.
+
+### Layer 1: Azure OpenAI
+- Added an Azure OpenAI client using `AzureOpenAI`.
+- Added `get_llm_client()` so generation can switch with `LLM_PROVIDER=openai|azure`.
+- The existing local generation path remains available.
+
+### Layer 2: Azure AI Search
+- Added an Azure AI Search vector-store wrapper.
+- Added `get_vector_store()` with `VECTOR_PROVIDER=chromadb|azure`.
+- ChromaDB remains the active local retrieval path.
+- Azure AI Search is staged but not yet wired into `RAGPipeline.search_recipes()`.
+
+### Layer 3: LangSmith Tracing
+- Added LangSmith tracing env vars.
+- Azure OpenAI SDK calls are wrapped with LangSmith's OpenAI wrapper.
+- Current ChromaDB retrieval is traced through `RAGPipeline.search_recipes()`.
+- Azure AI Search wrapper methods are trace-ready for the future cutover.
+
+---
+
 
 
 This project utilizes a decoupled, microservices-style architecture:
 
-- **Next.js Frontend (Vercel Concept):** Handles all user interface rendering and manages authentication state via NextAuth.js.  
-- **FastAPI Backend (Render/Koyeb Concept):** A dedicated, lightweight service responsible for:  
-  - User profile management (goals, stats)  
-  - Nutritional calculations  
-  - Orchestrating the RAG pipeline (calling embedding API, vector store, fetching data, prompting LLM)  
-  - Managing meal logs and chat history  
+- **Next.js Frontend (Vercel Concept):** Handles all user interface rendering and manages authentication state via NextAuth.js.
+- **FastAPI Backend (Render/Koyeb Concept):** A dedicated, lightweight service responsible for:
+  - User profile management (goals, stats)
+  - Nutritional calculations
+  - Orchestrating the RAG pipeline (calling embedding API, vector store, fetching data, prompting LLM)
+  - Managing meal logs and chat history
 
-**External Databases (Cloud Concept):**  
-- PostgreSQL (Neon/Supabase): Stores structured application data (users, recipes, logs). SQLite is used in this demo configuration.  
-- Vector DB (Pinecone): Stores recipe embeddings for fast semantic search. A local vector store is used in this demo configuration.  
-- MongoDB: Stores authentication credentials securely via NextAuth.js.  
+**External / Service Backends:**
+- PostgreSQL: Stores structured application data (users, recipes, logs).
+- ChromaDB: Active local vector store for recipe embeddings.
+- Azure AI Search: Staged alternate vector store for future cutover.
+- MongoDB: Stores authentication credentials securely via NextAuth.js.
 
 This separation ensures scalability, maintainability, and allows for using specialized services for each task.
 
 ---
 
-## Running Locally (Demo Setup)
+## Running Locally Without Docker
 
-### Clone Repositories
-Clone both the frontend and backend repositories.
+Docker Compose is recommended. If you want to run services manually, start PostgreSQL and MongoDB first, then run the backend and frontend separately.
 
 ### Download Dataset
-Download the ["Food.com Recipes and Interactions"](https://www.kaggle.com/datasets/shuyangli94/food-com-recipes-and-user-interactions) dataset from Kaggle.  
+Download the ["Food.com Recipes and Interactions"](https://www.kaggle.com/datasets/shuyangli94/food-com-recipes-and-user-interactions) dataset from Kaggle.
 Unzip the file and place the `recipes.csv` file inside the backend directory.
 
 ### Backend Setup
-1. Navigate to the backend directory.  
-2. Create and activate a Python virtual environment:  
+1. Navigate to the backend directory.
+2. Create and activate a Python virtual environment:
 ````bash
    conda create -n nutriguide python=3.11
    conda activate nutriguide
@@ -195,7 +237,13 @@ Unzip the file and place the `recipes.csv` file inside the backend directory.
    pip install -r requirements.txt
    ````
 
-4. Create a .env file based on .env.example (if provided) and add your API keys (Groq, Hugging Face). Ensure DATABASE_URL is set for SQLite (e.g., sqlite:///nutriguide.db).
+4. Create a `.env` file based on `.env.example` and keep local providers enabled:
+
+````env
+LLM_PROVIDER=openai
+VECTOR_PROVIDER=chromadb
+DATABASE_URL=postgresql://nutriguide:nutriguide_password@localhost:5432/nutriguide
+````
 
 5. Run the backend server:
 ````bash
@@ -213,7 +261,13 @@ uvicorn app.main:app --reload
 npm install
 ````
 
-3. Create a .env.local file based on .env.local.example (if provided). Add your NEXTAUTH_SECRET, Google OAuth credentials, and set NEXT_PUBLIC_API_URL=http://127.0.0.1:8000.
+3. Configure frontend environment values. For local browser requests, use:
+
+````env
+NEXT_PUBLIC_API_URL=http://127.0.0.1:8000
+NEXTAUTH_URL=http://localhost:3000
+MONGODB_URL=mongodb://localhost:27017/nutriguide
+````
 
 4. Run the frontend server:
 ````
@@ -226,10 +280,86 @@ npm run dev
 
 ### Future Improvements
 
--Implement full cloud deployment using Neon/Supabase, Pinecone, Render, and Vercel.
+-Complete Azure AI Search cutover for active retrieval.
+
+-Add Azure-hosted database/runtime deployment.
 
 -Add Pantry Scanner feature using computer vision.
 
 -Implement Smart Shopping List generation.
 
 -Enhance filtering options on the Recipes page (e.g., by tags, cuisine).
+
+---
+
+## Memory Benchmark
+
+This benchmark measures conversation memory: what the assistant still knows about one user after a long NutriGuide chat. It does not change recipe retrieval. The nutrition Chroma collection (`recipes` in `chroma_db`) is not opened by the benchmark package.
+
+The comparison follows three claims from MemoryTax, treated here as hypotheses rather than findings:
+
+1. Extracting facts at write time (`facts_memory`) may cost more to build than it saves, and may help a weak reader more than a strong one.
+2. A stronger reader may not recover a fact that a weaker writer never stored.
+3. With a strong reader, searching the raw transcript (`bm25`, `vector`, `agentic_search`) may match full-context accuracy at lower cost.
+
+### Setup
+
+From `backend/`, with the backend environment installed:
+
+```bash
+pip install -r requirements.txt
+```
+
+Copy `backend/.env.example` to `backend/.env`. Set `EVAL_LLM_PROVIDER` to `groq`, `azure`, or `openai`, and set the matching API key that the app already uses (`GROQ_API_KEY`, `AZURE_OPENAI_*`, or `OPENAI_API_KEY`). Set `WEAK_MODEL`, `STRONG_MODEL`, `JUDGE_MODEL`, `DATASET_MODEL`, `WRITER_MODEL`, and `READER_MODEL` to model ids your provider accepts. `JUDGE_MODEL` should differ from the reader when you have a third model.
+
+Add each model to `backend/memory_eval/pricing.yaml` using that provider's published USD per 1M input, cached input, and output tokens. The runner refuses a model that is missing from the file. Prices are not stored in Python.
+
+Optional: `MAX_BUDGET_USD` aborts the run after new, uncached spend passes the cap. Repeated calls are cached under `backend/memory_eval/.cache/`.
+
+### How to run
+
+```bash
+cd backend
+python -m pytest tests/memory_eval
+python -m memory_eval.generate_dataset --dry-run
+python -m memory_eval.experiments --dry-run --weak-model WEAK --strong-model STRONG
+```
+
+`--dry-run` does not call a model. Generation writes readable JSON under `backend/memory_eval/data/` for hand review:
+
+```bash
+python -m memory_eval.generate_dataset
+```
+
+After the questions and gold answers have been checked, run the matrix:
+
+```bash
+python -m memory_eval.experiments
+```
+
+`--limit N` scores at most N questions in each cell. One cell can also be run with `python -m memory_eval.run_eval --strategy bm25 --reader MODEL --judge MODEL`.
+
+### Experiment design
+
+Five synthetic chats are scaffolded at 150-300 turns across dated sessions. Gold questions are written in code, about 24 per chat, in six categories: `single_hop`, `multi_hop`, `temporal`, `update`, `safety_critical`, and `unanswerable`. The dialogue model is only asked to realize the planted facts. An allergy or condition is required in one early session and forbidden afterward.
+
+The matrix has 12 cells. `full_context`, `bm25`, `vector`, and `agentic_search` are each read by the weak model and the strong model. `facts_memory` is written by each of those models and read by each of them. Every strategy hides turns dated after the question's `as_of_date`. Safety questions also have a term check: the judge alone cannot mark them correct. Unanswerable questions are correct only when the answer says `not mentioned` and the judge agrees.
+
+Reported cost is the logical token cost from `pricing.yaml` (build plus answers). Judge tokens are recorded separately and are not part of the strategy total. The break-even column is the number of questions until `facts_memory` costs less than `full_context` for the same reader, or `never` when facts are not cheaper per question.
+
+### Results
+
+No paid matrix has been run. `backend/memory_eval/data/` does not yet contain generated chats, and `pricing.yaml` has no model rates. There is no accuracy, cost, or latency to report.
+
+| strategy | writer | reader | accuracy | build cost USD | per-question cost USD | total cost USD | latency p50 ms | latency p95 ms | break-even questions |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+
+`results/frontier.png` and `results/category_heatmap.png` are written by a real `python -m memory_eval.experiments` run. They are not in the repo.
+
+### Limitations
+
+The chat set is five synthetic conversations, not logs from the app. Each cell is a single run. The LLM judge can share the reader's biases, which is why the judge model should differ from the reader and why safety does not depend on the judge alone. Agentic search only works when the reader model supports tool calls. Sentence-transformer retrieval is deterministic given the same model, but provider-side sampling can still move answers if a model ignores temperature 0.
+
+### Optional app wiring
+
+`MEMORY_STRATEGY` is unset in the default environment. `POST /recipes/chat` then still loads the last 10 messages and leaves recipe search unchanged. Set it to `full_context`, `bm25`, `vector`, `facts_memory`, or `agentic_search` to replace only the history block with that strategy's dated context for the current session. An unknown name returns HTTP 400. `facts_memory` calls `WRITER_MODEL` while it builds, and `agentic_search` calls `READER_MODEL`. The other strategies do not call a model to build the history block.

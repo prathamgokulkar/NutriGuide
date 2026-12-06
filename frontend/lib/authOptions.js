@@ -4,6 +4,11 @@ import bcrypt from "bcryptjs";
 import User from "@/app/models/User";
 import GoogleProvider from "next-auth/providers/google";
 
+const fastapiBaseUrl =
+  process.env.FASTAPI_INTERNAL_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:8000";
+
 export const authOptions = {
   providers: [
     GoogleProvider({
@@ -50,7 +55,7 @@ export const authOptions = {
   callbacks: {
     async signIn({ user, account }) {
       try {
-        const res = await fetch("http://127.0.0.1:8000/users/get-or-create", {
+        const res = await fetch(`${fastapiBaseUrl}/users/get-or-create`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ email: user.email, name: user.name }),
